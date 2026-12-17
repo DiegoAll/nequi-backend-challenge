@@ -16,6 +16,8 @@ import software.amazon.awssdk.services.dynamodb.model.DeleteItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.Put;
+import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.PutItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsResponse;
@@ -105,6 +107,20 @@ class ProductDynamoAdapterTest {
                 .build());
 
         assertEquals(Optional.of(product), adapter.findById(FRANCHISE_ID, BRANCH_ID, product.id()));
+    }
+
+    @Test
+    void updateRewritesTheIndexSortKeyWithTheNewStock() {
+        when(dynamoDbClient.putItem(any(PutItemRequest.class))).thenReturn(PutItemResponse.builder().build());
+        Product restocked = Product.create(FRANCHISE_ID, BRANCH_ID, "Espresso", 25).withStock(40);
+
+        adapter.update(restocked);
+
+        ArgumentCaptor<PutItemRequest> captor = ArgumentCaptor.forClass(PutItemRequest.class);
+        verify(dynamoDbClient).putItem(captor.capture());
+        assertEquals("40", captor.getValue().item().get("stock").n());
+        assertEquals("40", captor.getValue().item().get("gsi1sk").n());
+        assertEquals("attribute_exists(pk)", captor.getValue().conditionExpression());
     }
 
     @Test
