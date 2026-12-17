@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (ignored by git) and adjust.
+
+# Immutable tag of the image pushed to ECR (version or commit SHA, never "latest").
+image_tag = "0.0.1"
+
+aws_profile   = "diegoall-poc-lab"   # perfil de ~/.aws/config
+aws_region    = "us-east-1"
+# desired_count = 1   # 2 gives high availability and doubles the Fargate cost
+
+# Optional: only these source addresses can invoke the API.
+# api_allowed_source_cidrs = ["203.0.113.10/32"]
+
+# Set to false if another stack of this account already configures the API Gateway CloudWatch role.
+# manage_apigw_account_cloudwatch_role = false
