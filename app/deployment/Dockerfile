@@ -9,6 +9,8 @@
 
 # ---------- Etapa 1: build ----------
 FROM eclipse-temurin:21-jdk AS build
+# bash con pipefail: si falla un comando dentro de un pipe (por ejemplo el find del jar), falla el build.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /workspace
 
 # Primero lo que cambia poco (wrapper y descriptores de build) para aprovechar la caché de capas.
