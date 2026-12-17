@@ -66,6 +66,47 @@ class ProductControllerTest extends ControllerTestSupport {
     }
 
     @Test
+    void updateStockReturns200WithTheNewStock() {
+        Product product = Product.create(FRANCHISE_ID, BRANCH_ID, "Espresso", 40);
+        when(productUseCase.updateStock(FRANCHISE_ID, BRANCH_ID, product.id(), 40)).thenReturn(product);
+
+        client.patch()
+                .uri(PRODUCTS + "/{productId}/stock", FRANCHISE_ID, BRANCH_ID, product.id())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"stock\":40}")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.stock").isEqualTo(40);
+    }
+
+    @Test
+    void updateStockWithNegativeValueReturns400() {
+        client.patch()
+                .uri(PRODUCTS + "/{productId}/stock", FRANCHISE_ID, BRANCH_ID, UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"stock\":-5}")
+                .exchange()
+                .expectStatus().isBadRequest();
+
+        verify(productUseCase, never()).updateStock(anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void updateStockOfAMissingProductReturns404() {
+        String productId = UUID.randomUUID().toString();
+        when(productUseCase.updateStock(eq(FRANCHISE_ID), eq(BRANCH_ID), eq(productId), anyInt()))
+                .thenThrow(new ResourceNotFoundException("Product not found"));
+
+        client.patch()
+                .uri(PRODUCTS + "/{productId}/stock", FRANCHISE_ID, BRANCH_ID, productId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"stock\":40}")
+                .exchange()
+                .expectStatus().isNotFound();
+    }
+
+    @Test
     void deleteReturns204() {
         String productId = UUID.randomUUID().toString();
 

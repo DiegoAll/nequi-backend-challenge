@@ -3,6 +3,7 @@ package com.diegoall.franchises.api.product;
 import com.diegoall.franchises.api.dto.CreateProductRequest;
 import com.diegoall.franchises.api.dto.NameRequest;
 import com.diegoall.franchises.api.dto.ProductResponse;
+import com.diegoall.franchises.api.dto.StockRequest;
 import com.diegoall.franchises.model.product.Product;
 import com.diegoall.franchises.usecase.product.ProductUseCase;
 import jakarta.validation.Valid;
@@ -45,6 +46,14 @@ public class ProductController {
                                   @PathVariable("productId") String productId,
                                   @Valid @RequestBody NameRequest request) {
         return ProductResponse.from(productUseCase.rename(franchiseId, branchId, productId, request.name()));
+    }
+
+    @PatchMapping(path = "/{productId}/stock", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ProductResponse updateStock(@PathVariable("franchiseId") String franchiseId,
+                                       @PathVariable("branchId") String branchId,
+                                       @PathVariable("productId") String productId,
+                                       @Valid @RequestBody StockRequest request) {
+        return ProductResponse.from(productUseCase.updateStock(franchiseId, branchId, productId, request.stock()));
     }
 
     @DeleteMapping("/{productId}")
