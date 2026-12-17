@@ -46,6 +46,7 @@ env:
   ECR_REPOSITORY: nequi-franchises-dev
   ECS_CLUSTER: nequi-franchises-dev
   ECS_SERVICE: nequi-franchises-dev
+  TASK_FAMILY: nequi-franchises-dev
   CONTAINER_NAME: api
   # Versiones fijadas de las herramientas (se actualizan de forma explícita, nunca "latest").
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.21.2
@@ -405,12 +406,12 @@ jobs:
             "${{ needs.publish.outputs.image }}" > /dev/null
       # Terraform es dueño de la infraestructura; el pipeline solo registra una revisión nueva de la
       # task definition con la imagen por digest. Requiere ignore_changes = [task_definition] en el servicio.
+      # Se parte de la última revisión de la familia (y no de la que tiene el servicio) para conservar los
+      # cambios que Terraform haya hecho después del último despliegue, como variables o secretos nuevos.
       - name: Registrar nueva revisión de la task definition
         id: taskdef
         run: |
-          CURRENT="$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
-            --query 'services[0].taskDefinition' --output text)"
-          aws ecs describe-task-definition --task-definition "$CURRENT" --query taskDefinition \
+          aws ecs describe-task-definition --task-definition "$TASK_FAMILY" --query taskDefinition \
             | jq --arg name "$CONTAINER_NAME" --arg image "${{ needs.publish.outputs.image }}" '
                 del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)
                 | .containerDefinitions |= map(if .name == $name then .image = $image else . end)' \
