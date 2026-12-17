@@ -2,6 +2,7 @@ package com.diegoall.franchises.api;
 
 import com.diegoall.franchises.usecase.branch.BranchUseCase;
 import com.diegoall.franchises.usecase.franchise.FranchiseUseCase;
+import com.diegoall.franchises.usecase.product.ProductUseCase;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +26,9 @@ public abstract class ControllerTestSupport {
 
     @MockitoBean
     protected BranchUseCase branchUseCase;
+
+    @MockitoBean
+    protected ProductUseCase productUseCase;
 
     protected RestTestClient client;
 
