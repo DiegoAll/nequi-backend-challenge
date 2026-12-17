@@ -28,6 +28,8 @@ override.tf
 override.tf.json
 *.tfvars
 !*.tfvars.example
+# backend.hcl lo genera el bootstrap (id de cuenta y perfil local)
+backend.hcl
 # .terraform.lock.hcl SÍ se versiona
 
 # Secretos y credenciales
