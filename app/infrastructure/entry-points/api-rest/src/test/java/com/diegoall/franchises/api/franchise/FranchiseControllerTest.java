@@ -1,17 +1,10 @@
 package com.diegoall.franchises.api.franchise;
 
-import com.diegoall.franchises.api.TestConfig;
+import com.diegoall.franchises.api.ControllerTestSupport;
 import com.diegoall.franchises.model.exception.ResourceNotFoundException;
 import com.diegoall.franchises.model.franchise.Franchise;
-import com.diegoall.franchises.usecase.franchise.FranchiseUseCase;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.client.RestTestClient;
-import org.springframework.web.context.WebApplicationContext;
 
 import java.util.UUID;
 
@@ -21,21 +14,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@SpringBootTest(classes = TestConfig.class)
-class FranchiseControllerTest {
-
-    @Autowired
-    private WebApplicationContext context;
-
-    @MockitoBean
-    private FranchiseUseCase franchiseUseCase;
-
-    private RestTestClient client;
-
-    @BeforeEach
-    void setUp() {
-        client = RestTestClient.bindToApplicationContext(context).build();
-    }
+class FranchiseControllerTest extends ControllerTestSupport {
 
     @Test
     void createReturns201WithLocationAndBody() {

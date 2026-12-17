@@ -14,4 +14,8 @@ public final class Keys {
     public static String franchisePk(String franchiseId) {
         return "FRANCHISE#" + franchiseId;
     }
+
+    public static String branchSk(String branchId) {
+        return "BRANCH#" + branchId;
+    }
 }
