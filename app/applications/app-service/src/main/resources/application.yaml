@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
 spring:
   application:
     name: "FranchisesApi"
@@ -18,3 +18,9 @@ management:
         enabled: true
 cors:
   allowed-origins: "http://localhost:4200,http://localhost:8080"
+# Las variables las inyectan el docker compose (local) y la task definition de ECS (nube).
+aws:
+  region: ${AWS_REGION:us-east-1}
+  dynamodb:
+    endpoint: ${DYNAMODB_ENDPOINT:http://localhost:8000}
+    table-name: ${DYNAMODB_TABLE_NAME:franchises}
