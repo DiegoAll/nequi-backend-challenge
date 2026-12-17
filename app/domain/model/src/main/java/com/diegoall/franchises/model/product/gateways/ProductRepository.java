@@ -19,6 +19,12 @@ public interface ProductRepository {
     Optional<Product> findById(String franchiseId, String branchId, String productId);
 
     /**
+     * Producto con más stock de una sucursal. Vacío si la sucursal no tiene productos; si hay empate,
+     * devuelve cualquiera de ellos.
+     */
+    Optional<Product> findTopByStock(String franchiseId, String branchId);
+
+    /**
      * Reemplaza los datos de un producto existente.
      *
      * @throws com.diegoall.franchises.model.exception.ResourceNotFoundException si el producto no existe
