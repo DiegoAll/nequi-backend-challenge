@@ -1,0 +1,417 @@
+# Pipeline de CI/CD de la API de franquicias (Spring Boot en AWS ECS Fargate).
+#
+# Los controles de seguridad corren en paralelo para que el tiempo total no sea un freno.
+#
+# En cada push a main o a una rama feature, y en los pull request hacia main, corren en paralelo
+# build-test, sast-codeql, secrets, iac y sonar (opcional). Si ninguno falla se construye la imagen
+# (build, SBOM y Grype) y después corre el DAST con ZAP contra esa misma imagen levantada en el runner.
+# En los tags v*.*.* se agregan dos etapas: publish (push a ECR, firma y atestación del SBOM) y
+# deploy (verificación de la firma y actualización del servicio en ECS).
+#
+# Los hallazgos de CodeQL, Checkov y Grype se suben como SARIF a la pestaña Security del repositorio,
+# lo que deja trazabilidad de las vulnerabilidades por commit y por rama.
+#
+# Sin llaves de AWS: GitHub emite un token OIDC y AWS lo cambia por credenciales de corta vida.
+# Las herramientas de seguridad corren como contenedores con versión fijada, no como acciones de terceros.
+#
+# Variables del repositorio (Settings > Secrets and variables > Actions > Variables). No son secretos:
+#   AWS_ROLE_ARN        rol que asume el pipeline por OIDC (sale de Terraform)
+#   SONAR_ENABLED       "true" para activar el job opcional de SonarQube Cloud
+# Secreto opcional (solo si SONAR_ENABLED=true):  SONAR_TOKEN
+#
+# El pipeline existe antes que el código: los jobs se omiten (quedan en "skipped", no en rojo) mientras
+# no exista lo que analizan.
+
+name: pipeline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "feature/**"]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+# Mínimo privilegio por defecto; cada job pide solo lo que necesita.
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AWS_REGION: us-east-1
+  # Nombres que crea Terraform en environments/dev (project-environment)
+  ECR_REPOSITORY: nequi-franchises-dev
+  ECS_CLUSTER: nequi-franchises-dev
+  ECS_SERVICE: nequi-franchises-dev
+  CONTAINER_NAME: api
+  # Versiones fijadas de las herramientas (se actualizan de forma explícita, nunca "latest").
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.21.2
+  HADOLINT_IMAGE: hadolint/hadolint:v2.12.0
+  SYFT_IMAGE: anchore/syft:v1.17.0
+  GRYPE_IMAGE: anchore/grype:v0.84.0
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.15.0
+  TERRAFORM_IMAGE: hashicorp/terraform:1.10.5
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Detección: qué partes del repositorio existen todavía
+  # ---------------------------------------------------------------------------
+  detect:
+    name: detectar componentes
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      java: ${{ steps.files.outputs.java }}
+      dockerfile: ${{ steps.files.outputs.dockerfile }}
+      compose: ${{ steps.files.outputs.compose }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: files
+        run: |
+          echo "java=$([ -f app/gradlew ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "dockerfile=$([ -f app/deployment/Dockerfile ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "compose=$([ -f deploy/localstack/docker-compose.yml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # Build y pruebas unitarias
+  # ---------------------------------------------------------------------------
+  build-test:
+    name: build y pruebas
+    needs: [detect]
+    if: needs.detect.outputs.java == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      # La integridad del wrapper se valida contra los checksums oficiales de Gradle.
+      - uses: gradle/actions/wrapper-validation@v4
+      - name: Build, pruebas y cobertura
+        run: ./gradlew build jacocoTestReport --no-daemon
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: reportes-pruebas
+          path: |
+            app/**/build/reports/tests
+            app/**/build/reports/jacoco
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # SAST (CodeQL). Repositorio público: los resultados se suben a la pestaña Security.
+  # ---------------------------------------------------------------------------
+  sast-codeql:
+    name: SAST (CodeQL)
+    needs: [detect]
+    if: needs.detect.outputs.java == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-extended
+      - name: Compilar para el análisis
+        working-directory: app
+        run: ./gradlew compileJava --no-daemon
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:java-kotlin
+
+  # ---------------------------------------------------------------------------
+  # Calidad (opcional): SonarQube Cloud. Se activa con la variable SONAR_ENABLED=true.
+  # ---------------------------------------------------------------------------
+  sonar:
+    name: calidad (SonarQube Cloud)
+    needs: [detect]
+    if: needs.detect.outputs.java == 'true' && vars.SONAR_ENABLED == 'true' && github.event.pull_request.head.repo.fork != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # Sonar necesita el historial para atribuir código nuevo
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Análisis (el plugin org.sonarqube debe estar en app/build.gradle)
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: ./gradlew build jacocoTestReport sonar --no-daemon -Dsonar.host.url=https://sonarcloud.io
+
+  # ---------------------------------------------------------------------------
+  # Secretos
+  # ---------------------------------------------------------------------------
+  secrets:
+    name: secretos (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # todo el historial, no solo el último commit
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" detect --source=/repo --redact --verbose
+
+  # ---------------------------------------------------------------------------
+  # IaC, Dockerfile y workflows
+  # ---------------------------------------------------------------------------
+  iac:
+    name: IaC (terraform, Checkov y hadolint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Terraform fmt
+        if: hashFiles('deploy/terraform/**/*.tf') != ''
+        run: docker run --rm -v "$PWD/deploy/terraform:/tf" -w /tf "$TERRAFORM_IMAGE" fmt -check -recursive
+      - name: Terraform validate
+        if: hashFiles('deploy/terraform/**/*.tf') != ''
+        run: |
+          for dir in bootstrap environments/dev; do
+            docker run --rm -v "$PWD/deploy/terraform:/tf" -w "/tf/$dir" "$TERRAFORM_IMAGE" \
+              sh -c 'terraform init -backend=false -input=false >/dev/null && terraform validate'
+          done
+      - name: hadolint (Dockerfile)
+        if: hashFiles('app/deployment/Dockerfile') != ''
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < app/deployment/Dockerfile
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Checkov (Terraform, Dockerfile y GitHub Actions)
+        run: |
+          pip install --quiet "checkov>=3,<4"
+          # --soft-fail mientras se revisan los hallazgos iniciales; luego se quita para que bloquee.
+          checkov --directory . \
+            --framework terraform dockerfile github_actions \
+            --output cli --output sarif --output-file-path console,checkov.sarif \
+            --compact --quiet --soft-fail
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: sarif-checkov
+          path: checkov.sarif
+          if-no-files-found: ignore
+      - name: Subir hallazgos de Checkov a la pestaña Security
+        if: always() && hashFiles('checkov.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: checkov.sarif
+          category: checkov
+
+  # ---------------------------------------------------------------------------
+  # Imagen: build, SBOM (Syft) y escaneo (Grype)
+  # ---------------------------------------------------------------------------
+  image:
+    name: imagen (build, SBOM y Grype)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [detect, build-test, sast-codeql, secrets, iac]
+    # Corre si ningún control falló (los omitidos por falta de código no bloquean) y existe el Dockerfile.
+    if: ${{ !cancelled() && !failure() && needs.detect.outputs.dockerfile == 'true' }}
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -f app/deployment/Dockerfile \
+            -t "franchises-api:${{ github.sha }}" app
+          docker save "franchises-api:${{ github.sha }}" -o image.tar
+      # Syft genera el SBOM una vez, Grype escanea ese mismo SBOM y ese mismo SBOM es el que se firma
+      # y se adjunta a la imagen: lo escaneado es exactamente lo publicado.
+      - name: SBOM (Syft, SPDX)
+        run: docker run --rm -v "$PWD:/work" "$SYFT_IMAGE" "docker-archive:/work/image.tar" -o "spdx-json=/work/sbom.spdx.json"
+      # Falla con vulnerabilidades altas o críticas que ya tengan corrección disponible.
+      - name: Vulnerabilidades del SBOM (Grype)
+        run: |
+          docker run --rm -v "$PWD:/work" "$GRYPE_IMAGE" "sbom:/work/sbom.spdx.json" --only-fixed --fail-on high \
+            -o table -o "sarif=/work/grype.sarif"
+      - name: Subir hallazgos de Grype a la pestaña Security
+        if: always() && hashFiles('grype.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: grype.sarif
+          category: grype
+      - uses: actions/upload-artifact@v5
+        with:
+          name: sbom
+          path: sbom.spdx.json
+      # Se construye una sola vez: la misma imagen escaneada es la que se publica y la que prueba el DAST.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: image
+          path: image.tar
+          retention-days: 1
+
+  # ---------------------------------------------------------------------------
+  # DAST: OWASP ZAP contra la imagen levantada en el runner, usando docs/openapi.yaml como contrato.
+  # Necesita deploy/localstack/docker-compose.yml con el servicio de la API (puerto 8080) y su DynamoDB local.
+  # ---------------------------------------------------------------------------
+  dast:
+    name: DAST (OWASP ZAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [detect, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && needs.detect.outputs.compose == 'true' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: image
+      - name: Levantar la API y sus dependencias
+        env:
+          API_IMAGE: franchises-api:${{ github.sha }}
+        run: |
+          docker load -i image.tar
+          docker compose -f deploy/localstack/docker-compose.yml up -d --wait --wait-timeout 120
+      - name: ZAP API scan
+        run: |
+          mkdir zap-wrk && cp docs/openapi.yaml zap-wrk/ && chmod 777 zap-wrk
+          # -I: los avisos no rompen el build; solo fallan los hallazgos de nivel FAIL.
+          docker run --rm --network host -v "$PWD/zap-wrk:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi -O http://localhost:8080 \
+            -r zap-report.html -J zap-report.json -I
+      - name: Logs de la API si algo falló
+        if: failure()
+        run: docker compose -f deploy/localstack/docker-compose.yml logs --no-color
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: reporte-zap
+          path: zap-wrk/zap-report.*
+          if-no-files-found: ignore
+      - name: Apagar
+        if: always()
+        run: docker compose -f deploy/localstack/docker-compose.yml down -v
+
+  # ---------------------------------------------------------------------------
+  # Publicación: push a ECR por digest, firma y atestación del SBOM (solo en tags de versión)
+  # ---------------------------------------------------------------------------
+  publish:
+    name: publicar y firmar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [image, dast]
+    # dast puede estar omitido (sin compose todavía); si corrió, tiene que haber pasado.
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !cancelled() && needs.image.result == 'success' && (needs.dast.result == 'success' || needs.dast.result == 'skipped') }}
+    permissions:
+      contents: read
+      id-token: write # OIDC: credenciales de AWS y firma keyless de Cosign
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: actions/download-artifact@v5
+        with:
+          name: image
+      - uses: actions/download-artifact@v5
+        with:
+          name: sbom
+      - name: Push a ECR
+        id: push
+        # La salida es la referencia por digest: <registry>/<repo>@sha256:...
+        run: |
+          IMAGE="${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}"
+          docker load -i image.tar
+          docker tag "franchises-api:${{ github.sha }}" "${IMAGE}:${GITHUB_REF_NAME}"
+          docker push "${IMAGE}:${GITHUB_REF_NAME}"
+          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${GITHUB_REF_NAME}" | cut -d@ -f2)"
+          echo "image=${IMAGE}@${DIGEST}" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@v3
+      # Firma keyless con la identidad OIDC del workflow (Sigstore), sin llaves que custodiar.
+      - name: Firma y atestación del SBOM
+        run: |
+          cosign sign --yes "${{ steps.push.outputs.image }}"
+          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "${{ steps.push.outputs.image }}"
+
+  # ---------------------------------------------------------------------------
+  # Despliegue a ECS Fargate (solo en tags de versión, por digest)
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: desplegar en ECS Fargate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [publish]
+    environment: dev
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: sigstore/cosign-installer@v3
+      # Solo se despliegan imágenes firmadas por este mismo workflow desde un tag de versión.
+      - name: Verificar la firma antes de desplegar
+        run: |
+          cosign verify \
+            --certificate-identity-regexp "^${{ github.server_url }}/${{ github.repository }}/.github/workflows/pipeline.yml@refs/tags/v" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "${{ needs.publish.outputs.image }}" > /dev/null
+      # Terraform es dueño de la infraestructura; el pipeline solo registra una revisión nueva de la
+      # task definition con la imagen por digest. Requiere ignore_changes = [task_definition] en el servicio.
+      - name: Registrar nueva revisión de la task definition
+        id: taskdef
+        run: |
+          CURRENT="$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' --output text)"
+          aws ecs describe-task-definition --task-definition "$CURRENT" --query taskDefinition \
+            | jq --arg name "$CONTAINER_NAME" --arg image "${{ needs.publish.outputs.image }}" '
+                del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)
+                | .containerDefinitions |= map(if .name == $name then .image = $image else . end)' \
+            > taskdef.json
+          ARN="$(aws ecs register-task-definition --cli-input-json file://taskdef.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)"
+          echo "arn=${ARN}" >> "$GITHUB_OUTPUT"
+      # El servicio tiene circuit breaker con rollback: si las tareas nuevas no pasan el health check,
+      # ECS revierte solo y "wait" falla, con lo que este job queda en rojo.
+      - name: Actualizar el servicio y esperar a que se estabilice
+        run: |
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
+            --task-definition "${{ steps.taskdef.outputs.arn }}" > /dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
