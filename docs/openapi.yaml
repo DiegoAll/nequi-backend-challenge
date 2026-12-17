@@ -1,0 +1,435 @@
+openapi: 3.0.3
+info:
+  title: Franchises API
+  version: 1.0.0
+  description: |
+    API to manage franchises, the branches of each franchise and the products offered at each branch.
+
+    This file is the source of truth of the contract (contract-first). The same file is imported by the
+    API Gateway module of `deploy/terraform`, which adds the integration with the backend at deploy time.
+
+    Draft decisions to confirm:
+    - Setting the stock replaces the current value (it is not a delta). Stock can never be negative.
+    - The endpoint `top-stock-products` returns one product per branch. If several products tie for the
+      highest stock, one of them is returned. Branches without products are not part of the result.
+    - Errors follow RFC 9457 (Problem Details) and never include internal details.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: Franchises
+  - name: Branches
+  - name: Products
+
+security:
+  - api_key: []
+
+paths:
+  /api/v1/franchises:
+    post:
+      tags: [Franchises]
+      operationId: createFranchise
+      summary: Create a franchise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameRequest'
+      responses:
+        '201':
+          description: Franchise created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Franchise'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/franchises/{franchiseId}:
+    patch:
+      tags: [Franchises]
+      operationId: renameFranchise
+      summary: Update the name of a franchise
+      parameters:
+        - $ref: '#/components/parameters/FranchiseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameRequest'
+      responses:
+        '200':
+          description: Franchise updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Franchise'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/franchises/{franchiseId}/branches:
+    post:
+      tags: [Branches]
+      operationId: createBranch
+      summary: Add a branch to a franchise
+      parameters:
+        - $ref: '#/components/parameters/FranchiseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameRequest'
+      responses:
+        '201':
+          description: Branch created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/franchises/{franchiseId}/branches/{branchId}:
+    patch:
+      tags: [Branches]
+      operationId: renameBranch
+      summary: Update the name of a branch
+      parameters:
+        - $ref: '#/components/parameters/FranchiseId'
+        - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameRequest'
+      responses:
+        '200':
+          description: Branch updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/franchises/{franchiseId}/branches/{branchId}/products:
+    post:
+      tags: [Products]
+      operationId: createProduct
+      summary: Add a product to a branch
+      parameters:
+        - $ref: '#/components/parameters/FranchiseId'
+        - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductRequest'
+      responses:
+        '201':
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/franchises/{franchiseId}/branches/{branchId}/products/{productId}:
+    patch:
+      tags: [Products]
+      operationId: renameProduct
+      summary: Update the name of a product
+      parameters:
+        - $ref: '#/components/parameters/FranchiseId'
+        - $ref: '#/components/parameters/BranchId'
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameRequest'
+      responses:
+        '200':
+          description: Product updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      tags: [Products]
+      operationId: deleteProduct
+      summary: Delete a product from a branch
+      parameters:
+        - $ref: '#/components/parameters/FranchiseId'
+        - $ref: '#/components/parameters/BranchId'
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '204':
+          description: Product deleted
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/franchises/{franchiseId}/branches/{branchId}/products/{productId}/stock:
+    patch:
+      tags: [Products]
+      operationId: updateProductStock
+      summary: Set the stock of a product
+      parameters:
+        - $ref: '#/components/parameters/FranchiseId'
+        - $ref: '#/components/parameters/BranchId'
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockRequest'
+      responses:
+        '200':
+          description: Stock updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/franchises/{franchiseId}/top-stock-products:
+    get:
+      tags: [Franchises]
+      operationId: getTopStockProducts
+      summary: Product with the highest stock of each branch of a franchise
+      parameters:
+        - $ref: '#/components/parameters/FranchiseId'
+      responses:
+        '200':
+          description: One product per branch, with the branch it belongs to
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TopStockProduct'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+components:
+  securitySchemes:
+    api_key:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: API key issued by the API Gateway usage plan.
+
+  parameters:
+    FranchiseId:
+      name: franchiseId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BranchId:
+      name: branchId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    NameRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Acme Coffee
+
+    CreateProductRequest:
+      type: object
+      required: [name, stock]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Espresso beans 1kg
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 25
+
+    StockRequest:
+      type: object
+      required: [stock]
+      properties:
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 40
+
+    Franchise:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+
+    Branch:
+      type: object
+      required: [id, franchiseId, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        franchiseId:
+          type: string
+          format: uuid
+        name:
+          type: string
+
+    Product:
+      type: object
+      required: [id, branchId, name, stock]
+      properties:
+        id:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+
+    TopStockProduct:
+      type: object
+      required: [branchId, branchName, productId, productName, stock]
+      properties:
+        branchId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        productId:
+          type: string
+          format: uuid
+        productName:
+          type: string
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+
+    Problem:
+      type: object
+      description: Problem Details (RFC 9457). It never exposes stack traces or internal messages.
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Resource not found
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+        instance:
+          type: string
+
+  responses:
+    BadRequest:
+      description: The request is not valid (for example a blank name or a negative stock)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: The franchise, branch or product does not exist
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Missing or invalid API key (returned by the API Gateway)
+    TooManyRequests:
+      description: Rate or quota limit of the usage plan exceeded (returned by the API Gateway)
