@@ -2,6 +2,7 @@ package com.diegoall.franchises.usecase.product;
 
 import com.diegoall.franchises.model.common.Ids;
 import com.diegoall.franchises.model.common.Names;
+import com.diegoall.franchises.model.common.Stock;
 import com.diegoall.franchises.model.exception.ResourceNotFoundException;
 import com.diegoall.franchises.model.product.Product;
 import com.diegoall.franchises.model.product.gateways.ProductRepository;
@@ -21,6 +22,14 @@ public class ProductUseCase {
     public Product rename(String franchiseId, String branchId, String productId, String name) {
         String newName = Names.normalize(name);
         return productRepository.update(find(franchiseId, branchId, productId).rename(newName));
+    }
+
+    /**
+     * El stock recibido reemplaza al actual (no es un incremento) y nunca puede ser negativo.
+     */
+    public Product updateStock(String franchiseId, String branchId, String productId, Integer stock) {
+        int newStock = Stock.requireValid(stock);
+        return productRepository.update(find(franchiseId, branchId, productId).withStock(newStock));
     }
 
     public void delete(String franchiseId, String branchId, String productId) {

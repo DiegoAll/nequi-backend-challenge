@@ -70,6 +70,37 @@ class ProductUseCaseTest {
     }
 
     @Test
+    void updateStockReplacesTheCurrentValueAndKeepsTheName() {
+        Product existing = Product.create(FRANCHISE_ID, BRANCH_ID, "Espresso", 25);
+        when(productRepository.findById(FRANCHISE_ID, BRANCH_ID, existing.id())).thenReturn(Optional.of(existing));
+
+        Product updated = productUseCase.updateStock(FRANCHISE_ID, BRANCH_ID, existing.id(), 40);
+
+        assertEquals(40, updated.stock());
+        assertEquals("Espresso", updated.name());
+        verify(productRepository).update(updated);
+    }
+
+    @Test
+    void updateStockRejectsNegativeValuesBeforeQueryingTheRepository() {
+        String productId = UUID.randomUUID().toString();
+
+        assertThrows(InvalidDataException.class,
+                () -> productUseCase.updateStock(FRANCHISE_ID, BRANCH_ID, productId, -1));
+        verify(productRepository, never()).findById(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void updateStockFailsWhenTheProductDoesNotExist() {
+        String productId = UUID.randomUUID().toString();
+        when(productRepository.findById(FRANCHISE_ID, BRANCH_ID, productId)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> productUseCase.updateStock(FRANCHISE_ID, BRANCH_ID, productId, 40));
+        verify(productRepository, never()).update(any());
+    }
+
+    @Test
     void deleteValidatesIdsAndDelegates() {
         String productId = UUID.randomUUID().toString();
 
