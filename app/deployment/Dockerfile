@@ -4,11 +4,15 @@
 # Contexto de build: app/  (desde la raíz del repo: docker build -f app/deployment/Dockerfile app)
 #
 # Etapa 1 (build): compila con el wrapper de Gradle del proyecto; el JDK y Gradle no llegan a la imagen final.
-# Etapa 2 (runtime): distroless, sin shell ni gestor de paquetes, usuario no root. Menos paquetes
-# en la imagen = menos hallazgos en Grype.
+# Etapa 2 (runtime): Docker Hardened Image de Eclipse Temurin 21 (JRE), sin shell ni gestor de paquetes,
+# usuario no root. Menos paquetes en la imagen = menos hallazgos en Grype.
+#
+# Las dos imágenes base van fijadas por digest (índice multiplataforma): el build es reproducible y una
+# imagen base no cambia sin un commit que lo muestre. dhi.io exige autenticación: docker login dhi.io
+# en local y en el pipeline (secretos DOCKERHUB_USERNAME y DOCKERHUB_TOKEN).
 
 # ---------- Etapa 1: build ----------
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d AS build
 # bash con pipefail: si falla un comando dentro de un pipe (por ejemplo el find del jar), falla el build.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /workspace
@@ -31,16 +35,16 @@ RUN --mount=type=cache,target=/root/.gradle \
     && cp "$(find applications -path '*/build/libs/*.jar' ! -name '*-plain.jar' | head -n 1)" /out/app.jar
 
 # ---------- Etapa 2: runtime ----------
-FROM gcr.io/distroless/java21-debian12:nonroot
+FROM dhi.io/eclipse-temurin:21-debian13@sha256:940d52bfd2320ff4c8e4c1281e929afdb7640f15a8851c4ec65047c011aacaa9
 
 LABEL org.opencontainers.image.title="franchises-api"
 
 WORKDIR /app
-COPY --from=build --chown=10001:10001 /out/app.jar /app/app.jar
+COPY --from=build --chown=65532:65532 /out/app.jar /app/app.jar
 
-# 10001 coincide con container_user de la task definition (modules/ecs). Con el filesystem raíz
-# de solo lectura, lo único escribible es /tmp (volumen de la task).
-USER 10001:10001
+# 65532 es el usuario nonroot de las imágenes DHI y coincide con container_user de la task definition
+# (modules/ecs). Con el filesystem raíz de solo lectura, lo único escribible es /tmp (volumen de la task).
+USER 65532:65532
 
 # Ajustes de JVM para contenedores. JAVA_TOOL_OPTIONS lo lee la propia JVM, así que se puede
 # sobrescribir desde la task definition sin shell ni script de arranque.
