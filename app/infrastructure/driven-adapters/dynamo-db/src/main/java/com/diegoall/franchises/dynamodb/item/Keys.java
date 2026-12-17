@@ -18,4 +18,16 @@ public final class Keys {
     public static String branchSk(String branchId) {
         return "BRANCH#" + branchId;
     }
+
+    public static String productSk(String branchId, String productId) {
+        return "PRODUCT#" + branchId + "#" + productId;
+    }
+
+    /**
+     * Partición del índice gsi1: una por sucursal. Ordenada por stock, permite pedir el producto con
+     * más stock de una sucursal en una sola consulta.
+     */
+    public static String branchIndexPk(String franchiseId, String branchId) {
+        return "BRANCH#" + franchiseId + "#" + branchId;
+    }
 }
