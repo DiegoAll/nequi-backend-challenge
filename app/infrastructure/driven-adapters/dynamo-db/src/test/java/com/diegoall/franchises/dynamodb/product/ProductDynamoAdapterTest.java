@@ -18,6 +18,8 @@ import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.Put;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
+import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsResponse;
@@ -29,7 +31,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -49,6 +53,10 @@ class ProductDynamoAdapterTest {
     @BeforeEach
     void setUp() {
         dynamoDbClient = mock(DynamoDbClient.class);
+        // Las queries del cliente enhanced pasan por queryPaginator, un método default de la interfaz que
+        // Mockito también reemplaza (devolvería null). El método real arma el paginador y este llama al
+        // query() simulado de cada prueba.
+        when(dynamoDbClient.queryPaginator(any(QueryRequest.class))).thenCallRealMethod();
         DynamoDbEnhancedClient enhancedClient = DynamoDbEnhancedClient.builder()
                 .dynamoDbClient(dynamoDbClient)
                 .build();
@@ -107,6 +115,41 @@ class ProductDynamoAdapterTest {
                 .build());
 
         assertEquals(Optional.of(product), adapter.findById(FRANCHISE_ID, BRANCH_ID, product.id()));
+    }
+
+    @Test
+    void findTopByStockReadsTheFirstItemOfTheBranchIndexInDescendingOrder() {
+        Product product = Product.create(FRANCHISE_ID, BRANCH_ID, "Espresso", 40);
+        when(dynamoDbClient.query(any(QueryRequest.class))).thenReturn(QueryResponse.builder()
+                .items(List.of(Map.of(
+                        "pk", AttributeValue.fromS("FRANCHISE#" + FRANCHISE_ID),
+                        "sk", AttributeValue.fromS("PRODUCT#" + BRANCH_ID + "#" + product.id()),
+                        "id", AttributeValue.fromS(product.id()),
+                        "franchiseId", AttributeValue.fromS(FRANCHISE_ID),
+                        "branchId", AttributeValue.fromS(BRANCH_ID),
+                        "name", AttributeValue.fromS("Espresso"),
+                        "stock", AttributeValue.fromN("40"),
+                        "gsi1pk", AttributeValue.fromS("BRANCH#" + FRANCHISE_ID + "#" + BRANCH_ID),
+                        "gsi1sk", AttributeValue.fromN("40"))))
+                .build());
+
+        assertEquals(Optional.of(product), adapter.findTopByStock(FRANCHISE_ID, BRANCH_ID));
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(dynamoDbClient).query(captor.capture());
+        QueryRequest request = captor.getValue();
+        assertEquals("gsi1", request.indexName());
+        assertFalse(request.scanIndexForward());
+        assertEquals(1, request.limit());
+        assertTrue(request.expressionAttributeValues()
+                .containsValue(AttributeValue.fromS("BRANCH#" + FRANCHISE_ID + "#" + BRANCH_ID)));
+    }
+
+    @Test
+    void findTopByStockOfABranchWithoutProductsIsEmpty() {
+        when(dynamoDbClient.query(any(QueryRequest.class))).thenReturn(QueryResponse.builder().build());
+
+        assertEquals(Optional.empty(), adapter.findTopByStock(FRANCHISE_ID, BRANCH_ID));
     }
 
     @Test

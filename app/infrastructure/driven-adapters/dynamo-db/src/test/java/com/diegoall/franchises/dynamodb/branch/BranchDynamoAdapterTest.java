@@ -15,6 +15,8 @@ import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.Put;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
+import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsResponse;
@@ -27,6 +29,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -46,10 +49,36 @@ class BranchDynamoAdapterTest {
     @BeforeEach
     void setUp() {
         dynamoDbClient = mock(DynamoDbClient.class);
+        // Las queries del cliente enhanced pasan por queryPaginator, un método default de la interfaz que
+        // Mockito también reemplaza (devolvería null). El método real arma el paginador y este llama al
+        // query() simulado de cada prueba.
+        when(dynamoDbClient.queryPaginator(any(QueryRequest.class))).thenCallRealMethod();
         DynamoDbEnhancedClient enhancedClient = DynamoDbEnhancedClient.builder()
                 .dynamoDbClient(dynamoDbClient)
                 .build();
         adapter = new BranchDynamoAdapter(enhancedClient, "franchises");
+    }
+
+    @Test
+    void findByFranchiseQueriesOnlyTheBranchItemsOfThePartition() {
+        Branch branch = Branch.create(FRANCHISE_ID, "Downtown");
+        when(dynamoDbClient.query(any(QueryRequest.class))).thenReturn(QueryResponse.builder()
+                .items(List.of(Map.of(
+                        "pk", AttributeValue.fromS("FRANCHISE#" + FRANCHISE_ID),
+                        "sk", AttributeValue.fromS("BRANCH#" + branch.id()),
+                        "id", AttributeValue.fromS(branch.id()),
+                        "franchiseId", AttributeValue.fromS(FRANCHISE_ID),
+                        "name", AttributeValue.fromS("Downtown"))))
+                .build());
+
+        assertEquals(List.of(branch), adapter.findByFranchise(FRANCHISE_ID));
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(dynamoDbClient).query(captor.capture());
+        QueryRequest request = captor.getValue();
+        assertTrue(request.keyConditionExpression().contains("begins_with"));
+        assertTrue(request.expressionAttributeValues().containsValue(AttributeValue.fromS("FRANCHISE#" + FRANCHISE_ID)));
+        assertTrue(request.expressionAttributeValues().containsValue(AttributeValue.fromS("BRANCH#")));
     }
 
     @Test

@@ -7,6 +7,8 @@ package com.diegoall.franchises.dynamodb.item;
 public final class Keys {
 
     public static final String META = "META";
+    public static final String BRANCH_PREFIX = "BRANCH#";
+    public static final String GSI1 = "gsi1";
 
     private Keys() {
     }
@@ -16,7 +18,7 @@ public final class Keys {
     }
 
     public static String branchSk(String branchId) {
-        return "BRANCH#" + branchId;
+        return BRANCH_PREFIX + branchId;
     }
 
     public static String productSk(String branchId, String productId) {

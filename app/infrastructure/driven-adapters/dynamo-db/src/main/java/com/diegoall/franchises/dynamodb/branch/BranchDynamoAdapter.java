@@ -14,11 +14,13 @@ import software.amazon.awssdk.enhanced.dynamodb.Key;
 import software.amazon.awssdk.enhanced.dynamodb.TableSchema;
 import software.amazon.awssdk.enhanced.dynamodb.model.ConditionCheck;
 import software.amazon.awssdk.enhanced.dynamodb.model.PutItemEnhancedRequest;
+import software.amazon.awssdk.enhanced.dynamodb.model.QueryConditional;
 import software.amazon.awssdk.enhanced.dynamodb.model.TransactPutItemEnhancedRequest;
 import software.amazon.awssdk.enhanced.dynamodb.model.TransactWriteItemsEnhancedRequest;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -79,6 +81,24 @@ public class BranchDynamoAdapter implements BranchRepository {
                 .sortValue(Keys.branchSk(branchId))
                 .build());
         return Optional.ofNullable(item).map(BranchDynamoAdapter::toModel);
+    }
+
+    /**
+     * Query sobre la partición de la franquicia con sk que empieza por BRANCH#. Los productos comparten
+     * la partición pero su sk empieza por PRODUCT#, así que quedan fuera sin filtrar en memoria. items()
+     * recorre todas las páginas que devuelva DynamoDB.
+     */
+    @Override
+    public List<Branch> findByFranchise(String franchiseId) {
+        QueryConditional branchesOfFranchise = QueryConditional.sortBeginsWith(Key.builder()
+                .partitionValue(Keys.franchisePk(franchiseId))
+                .sortValue(Keys.BRANCH_PREFIX)
+                .build());
+        return table.query(request -> request.queryConditional(branchesOfFranchise))
+                .items()
+                .stream()
+                .map(BranchDynamoAdapter::toModel)
+                .toList();
     }
 
     @Override
