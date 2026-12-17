@@ -1,10 +1,20 @@
-##Spring Configuration
 server:
   port: 8080
 spring:
   application:
-    name: FranchisesApi
+    name: "FranchisesApi"
   devtools:
     add-properties: false
   profiles:
-    include:
+    include: null
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "health"
+  endpoint:
+    health:
+      probes:
+        enabled: true
+cors:
+  allowed-origins: "http://localhost:4200,http://localhost:8080"
