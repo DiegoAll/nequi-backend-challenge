@@ -243,6 +243,13 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v6
+      # La imagen base de runtime es una Docker Hardened Image: dhi.io exige autenticación para descargarla.
+      - name: Login a dhi.io
+        uses: docker/login-action@v3
+        with:
+          registry: dhi.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Build
         run: |
           docker build --pull \
@@ -298,7 +305,7 @@ jobs:
         run: |
           docker load -i image.tar
           docker compose -f deploy/localstack/docker-compose.yml up -d --wait --wait-timeout 120
-          # La imagen distroless no trae curl para un healthcheck propio, así que se espera desde el runner
+          # La imagen endurecida no trae curl para un healthcheck propio, así que se espera desde el runner
           # a que Spring Boot responda antes de lanzar ZAP.
           timeout 120 bash -c 'until curl -fsS http://localhost:8080/actuator/health; do sleep 2; done'
       - name: ZAP API scan
