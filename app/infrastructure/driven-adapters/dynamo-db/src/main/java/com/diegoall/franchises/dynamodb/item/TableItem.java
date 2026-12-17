@@ -15,6 +15,7 @@ public class TableItem {
     private String pk;
     private String sk;
     private String id;
+    private String franchiseId;
     private String name;
 
     @DynamoDbPartitionKey
@@ -44,6 +45,15 @@ public class TableItem {
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    @DynamoDbAttribute("franchiseId")
+    public String getFranchiseId() {
+        return franchiseId;
+    }
+
+    public void setFranchiseId(String franchiseId) {
+        this.franchiseId = franchiseId;
     }
 
     @DynamoDbAttribute("name")
