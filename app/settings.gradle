@@ -1,6 +1,9 @@
 pluginManagement {
     repositories {
         gradlePluginPortal()
+        // El plugin de Bancolombia trae dependencias que el Gradle Plugin Portal ya no sirve
+        // (pitest, jackson, swagger-codegen); se resuelven desde Maven Central.
+        mavenCentral()
     }
 }
 
