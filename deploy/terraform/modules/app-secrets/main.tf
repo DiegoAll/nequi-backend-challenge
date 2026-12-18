@@ -28,8 +28,10 @@ resource "aws_ssm_parameter" "this" {
   name        = "/${var.name}/${each.value.name}"
   description = each.value.description
   type        = "SecureString"
-  key_id      = aws_kms_key.this.arn
-  value       = local.placeholder
+  # The alias, not the ARN: the values are set from the CLI with --key-id alias/..., and AWS stores the key as it
+  # was given. With the ARN here, Terraform would see a difference and rewrite the parameter with the placeholder.
+  key_id = aws_kms_alias.this.name
+  value  = local.placeholder
 
   lifecycle {
     ignore_changes = [value]
