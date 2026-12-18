@@ -24,3 +24,18 @@ aws:
   dynamodb:
     endpoint: ${DYNAMODB_ENDPOINT:http://localhost:8000}
     table-name: ${DYNAMODB_TABLE_NAME:franchises}
+# Autenticación: JWT HS256 propio con client credentials (ADR-007). Los secretos no tienen valor por defecto:
+# los inyectan el docker compose (local) y ECS desde Parameter Store (nube). Si faltan, la aplicación no arranca.
+auth:
+  jwt:
+    issuer: "nequi-franchises-api"
+    audience: "nequi-franchises"
+    ttl: 15m
+    signing-key: ${JWT_SIGNING_KEY}
+  clients:
+    reader:
+      secret: ${READER_CLIENT_SECRET}
+      scopes: "franchises:read"
+    admin:
+      secret: ${ADMIN_CLIENT_SECRET}
+      scopes: "franchises:read,franchises:write,inventory:admin"
