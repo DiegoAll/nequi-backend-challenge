@@ -300,6 +300,8 @@ La revisión contra OWASP API Security Top 10 (2023), los riesgos aceptados y lo
 <details><summary><code> Documentación </code></summary>
 
 ##
+> **Nota:** toda la documentación del proyecto está en [`docs/`](docs) y las imágenes de la arquitectura de software, la arquitectura de despliegue y el pipeline están en [`docs/assets/`](docs/assets). La fuente editable de los diagramas (draw.io) está en [`docs/architecture/`](docs/architecture).
+
 | Documento | Contenido |
 |---|---|
 | [DESIGN.md](docs/DESIGN.md) | Diseño por ramas: qué entrega cada funcionalidad y cómo se representan los datos |
