@@ -199,8 +199,9 @@ jobs:
         if: hashFiles('deploy/terraform/**/*.tf') != ''
         run: |
           for dir in bootstrap environments/dev; do
-            docker run --rm -v "$PWD/deploy/terraform:/tf" -w "/tf/$dir" "$TERRAFORM_IMAGE" \
-              sh -c 'terraform init -backend=false -input=false >/dev/null && terraform validate'
+            # El entrypoint de la imagen es terraform: para encadenar dos comandos se cambia por sh.
+            docker run --rm --entrypoint sh -v "$PWD/deploy/terraform:/tf" -w "/tf/$dir" "$TERRAFORM_IMAGE" \
+              -c 'terraform init -backend=false -input=false >/dev/null && terraform validate'
           done
       - name: hadolint (Dockerfile)
         if: hashFiles('app/deployment/Dockerfile') != ''
