@@ -61,6 +61,11 @@ services:
       AWS_SECRET_ACCESS_KEY: local
       DYNAMODB_TABLE_NAME: franchises
       DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      # Valores solo para desarrollo local y para el DAST del pipeline. En la nube llegan de Parameter Store.
+      # El prefijo {noop} significa texto plano; en AWS los secretos de cliente se guardan como {bcrypt}.
+      JWT_SIGNING_KEY: "local-dev-only-jwt-signing-key-0000000000000" # gitleaks:allow
+      READER_CLIENT_SECRET: "{noop}reader-local" # gitleaks:allow
+      ADMIN_CLIENT_SECRET: "{noop}admin-local" # gitleaks:allow
     ports:
       - "127.0.0.1:8080:8080"
     # Igual que en ECS: filesystem raíz de solo lectura, /tmp como único lugar escribible, usuario no root
