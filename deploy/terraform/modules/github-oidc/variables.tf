@@ -34,3 +34,13 @@ variable "pass_role_arns" {
   description = "Roles the pipeline can hand to ECS when it registers a task definition (execution and task roles)."
   type        = list(string)
 }
+
+variable "subject_prefix" {
+  description = <<-EOT
+    Prefix of the OIDC subject claim, as GitHub reports it in sub_claim_prefix
+    (gh api repos/<owner>/<repo>/actions/oidc/customization/sub). Required for repositories that use the
+    immutable format (repo:<owner>@<owner_id>/<repo>@<repo_id>). Null uses the classic repo:<owner>/<repo>.
+  EOT
+  type        = string
+  default     = null
+}

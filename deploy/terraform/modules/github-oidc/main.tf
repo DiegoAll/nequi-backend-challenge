@@ -4,15 +4,20 @@
 # Only two subjects of one repository can assume it:
 #   - a version tag (refs/tags/v*): the publish job pushes and signs the image.
 #   - the GitHub environment of the deploy job: a job with "environment" presents environment:<name>.
+#
+# Repositories created after July 15, 2026 receive the immutable subject format, which adds the numeric owner and
+# repository IDs (repo:<owner>@<owner_id>/<repo>@<repo_id>). The prefix is read from GitHub and passed in
+# subject_prefix; without it, the classic name-based format is used.
 
 data "aws_caller_identity" "current" {}
 
 locals {
   issuer_host  = "token.actions.githubusercontent.com"
   provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/${local.issuer_host}"
+  subject_prefix = coalesce(var.subject_prefix, "repo:${var.github_repository}")
   subjects = [
-    "repo:${var.github_repository}:ref:refs/tags/v*",
-    "repo:${var.github_repository}:environment:${var.github_environment}",
+    "${local.subject_prefix}:ref:refs/tags/v*",
+    "${local.subject_prefix}:environment:${var.github_environment}",
   ]
 }
 

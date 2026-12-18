@@ -111,6 +111,12 @@ variable "github_repository" {
   default     = "DiegoAll/nequi-backend-challenge"
 }
 
+variable "github_oidc_subject_prefix" {
+  description = "sub_claim_prefix of the repository in GitHub, for the immutable OIDC subject format. Null uses the classic format."
+  type        = string
+  default     = null
+}
+
 variable "create_github_oidc_provider" {
   description = "Create the GitHub OIDC provider (one per account). Set to false if it already exists."
   type        = bool

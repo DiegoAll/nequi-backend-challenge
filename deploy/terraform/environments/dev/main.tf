@@ -130,6 +130,7 @@ module "github_oidc" {
   name                 = local.name_prefix
   github_repository    = var.github_repository
   github_environment   = var.environment
+  subject_prefix       = var.github_oidc_subject_prefix
   create_oidc_provider = var.create_github_oidc_provider
   ecr_repository_arn   = module.ecr.repository_arn
   ecs_service_arn      = module.ecs.service_arn
