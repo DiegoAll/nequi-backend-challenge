@@ -12,8 +12,8 @@
 data "aws_caller_identity" "current" {}
 
 locals {
-  issuer_host  = "token.actions.githubusercontent.com"
-  provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/${local.issuer_host}"
+  issuer_host    = "token.actions.githubusercontent.com"
+  provider_arn   = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/${local.issuer_host}"
   subject_prefix = coalesce(var.subject_prefix, "repo:${var.github_repository}")
   subjects = [
     "${local.subject_prefix}:ref:refs/tags/v*",
