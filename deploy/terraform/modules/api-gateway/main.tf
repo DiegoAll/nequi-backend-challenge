@@ -5,6 +5,7 @@
 #
 # Controls applied here:
 #   - API key required on every operation (from the contract) with a usage plan: rate limit and monthly quota.
+#   - The bearer token (JWT) passes through untouched in the Authorization header; the application validates it.
 #   - Request validation of body and path parameters before a request reaches the application.
 #   - Only the paths of the contract exist: /actuator and any other path are not routed.
 #   - Stage throttling, access logs without credentials, optional resource policy by source CIDR.
@@ -22,6 +23,11 @@ locals {
   }
   spec         = yamldecode(file(var.openapi_file))
   backend_base = "http://${var.nlb_dns_name}:${var.container_port}"
+
+  # The gateway enforces only the API key. The bearer token is validated by the application, so the bearerAuth
+  # scheme of the contract is left out of the imported definition: the gateway has nothing to enforce with it.
+  gateway_schemes  = { for key, scheme in local.spec.components.securitySchemes : key => scheme if scheme.type == "apiKey" }
+  gateway_security = [for requirement in local.spec.security : { for key, scopes in requirement : key => scopes if contains(keys(local.gateway_schemes), key) }]
 
   # Same paths as the contract, each operation with its integration.
   paths = {
@@ -55,7 +61,9 @@ locals {
   final_spec = merge(
     { for key, value in local.spec : key => value if !contains(["servers", "paths"], key) },
     {
-      paths = local.paths
+      paths      = local.paths
+      security   = local.gateway_security
+      components = merge(local.spec.components, { securitySchemes = local.gateway_schemes })
 
       "x-amazon-apigateway-request-validators" = {
         all = {

@@ -3,6 +3,7 @@
 #   Client, API Gateway (REST), VPC Link, internal NLB, ECS Fargate, DynamoDB
 #
 # The GitHub Actions pipeline publishes and deploys with the OIDC role of the github-oidc module.
+# The application secrets live in Parameter Store (app-secrets module); their values are set from the CLI.
 #
 # Everything except the API Gateway lives in private subnets without internet access.
 
@@ -60,6 +61,27 @@ module "nlb" {
   health_check_path  = var.health_check_path
 }
 
+module "app_secrets" {
+  source = "../../modules/app-secrets"
+
+  name = local.name_prefix
+
+  parameters = {
+    JWT_SIGNING_KEY = {
+      name        = "jwt-signing-key"
+      description = "Key that signs the access tokens (HS256). At least 32 random bytes."
+    }
+    READER_CLIENT_SECRET = {
+      name        = "clients/reader-secret"
+      description = "BCrypt hash of the secret of the reader client, with the {bcrypt} prefix."
+    }
+    ADMIN_CLIENT_SECRET = {
+      name        = "clients/admin-secret"
+      description = "BCrypt hash of the secret of the admin client, with the {bcrypt} prefix."
+    }
+  }
+}
+
 module "ecs" {
   source = "../../modules/ecs"
 
@@ -81,6 +103,9 @@ module "ecs" {
   dynamodb_table_name  = module.dynamodb.table_name
   dynamodb_table_arn   = module.dynamodb.table_arn
   dynamodb_kms_key_arn = module.dynamodb.kms_key_arn
+
+  secrets             = module.app_secrets.parameter_arns
+  secrets_kms_key_arn = module.app_secrets.kms_key_arn
 
   log_retention_days = var.log_retention_days
 }

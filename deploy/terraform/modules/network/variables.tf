@@ -60,7 +60,7 @@ variable "lb_nacl_ingress_cidr" {
 variable "interface_endpoint_services" {
   description = "Interface VPC endpoints to create. They let the tasks reach AWS APIs without NAT gateway or internet gateway."
   type        = list(string)
-  default     = ["ecr.api", "ecr.dkr", "logs"]
+  default     = ["ecr.api", "ecr.dkr", "logs", "ssm"]
 }
 
 variable "single_az_interface_endpoints" {

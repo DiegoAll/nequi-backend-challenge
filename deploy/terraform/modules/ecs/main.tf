@@ -30,7 +30,7 @@ resource "aws_ecs_cluster" "this" {
 
 # ------------------------------------------------------------------------------
 # IAM. Two roles with different jobs:
-#   execution role: used by ECS to start the task (pull the image, write logs).
+#   execution role: used by ECS to start the task (pull the image, write logs, read the secrets).
 #   task role     : used by the application code at runtime (DynamoDB only).
 # ------------------------------------------------------------------------------
 
@@ -72,6 +72,34 @@ data "aws_iam_policy_document" "execution" {
     sid       = "WriteToTheApplicationLogGroupOnly"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.this.arn}:*"]
+  }
+
+  # ECS reads the secrets when the task starts and hands them to the container as environment variables.
+  # The application never calls Parameter Store, so the task role gets no access to them.
+  dynamic "statement" {
+    for_each = length(var.secrets) > 0 ? [1] : []
+
+    content {
+      sid       = "ReadTheApplicationSecretsOnly"
+      actions   = ["ssm:GetParameters"]
+      resources = values(var.secrets)
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.secrets) > 0 ? [1] : []
+
+    content {
+      sid       = "DecryptTheSecretsThroughParameterStoreOnly"
+      actions   = ["kms:Decrypt"]
+      resources = [var.secrets_kms_key_arn]
+
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["ssm.${var.aws_region}.amazonaws.com"]
+      }
+    }
   }
 }
 
@@ -186,6 +214,9 @@ resource "aws_ecs_task_definition" "this" {
       ]
 
       environment = [for key, value in local.environment : { name = key, value = value }]
+
+      # Only the parameter ARNs are in the task definition; the values are resolved by ECS at startup.
+      secrets = [for key, arn in var.secrets : { name = key, valueFrom = arn }]
 
       stopTimeout = 30
 

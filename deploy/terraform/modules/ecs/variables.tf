@@ -97,6 +97,23 @@ variable "environment" {
   default     = {}
 }
 
+variable "secrets" {
+  description = "Secrets for the container: environment variable name to the ARN of its Parameter Store parameter."
+  type        = map(string)
+  default     = {}
+}
+
+variable "secrets_kms_key_arn" {
+  description = "ARN of the KMS key that encrypts the secrets. Required when secrets is not empty."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = length(var.secrets) == 0 || var.secrets_kms_key_arn != null
+    error_message = "secrets_kms_key_arn is required when secrets is not empty."
+  }
+}
+
 variable "dynamodb_table_name" {
   description = "Name of the DynamoDB table, passed to the application as an environment variable."
   type        = string

@@ -38,3 +38,13 @@ output "github_actions_role_arn" {
   description = "Role of the pipeline. Store it as the AWS_ROLE_ARN variable of the GitHub repository."
   value       = module.github_oidc.role_arn
 }
+
+output "secret_parameter_names" {
+  description = "Parameter Store names of the application secrets. Their values are set from the CLI, never by Terraform."
+  value       = module.app_secrets.parameter_names
+}
+
+output "secrets_kms_key_alias" {
+  description = "KMS key of the secrets. Pass it as --key-id to aws ssm put-parameter."
+  value       = module.app_secrets.kms_key_alias
+}
