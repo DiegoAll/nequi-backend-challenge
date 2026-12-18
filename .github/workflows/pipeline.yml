@@ -312,9 +312,16 @@ jobs:
           timeout 120 bash -c 'until curl -fsS http://localhost:8080/actuator/health; do sleep 2; done'
       - name: ZAP API scan
         run: |
+          # Token del cliente admin con las credenciales locales del docker compose, para que ZAP también
+          # alcance las operaciones protegidas. ZAP lo agrega como header Authorization en cada petición.
+          CREDENTIALS='{"clientId":"admin","clientSecret":"admin-local"}' # gitleaks:allow
+          TOKEN="$(curl -fsS -X POST http://localhost:8080/api/v1/auth/token \
+            -H 'Content-Type: application/json' -d "$CREDENTIALS" | jq -r .access_token)"
+          echo "::add-mask::$TOKEN"
           mkdir zap-wrk && cp docs/openapi.yaml zap-wrk/ && chmod 777 zap-wrk
           # -I: los avisos no rompen el build; solo fallan los hallazgos de nivel FAIL.
-          docker run --rm --network host -v "$PWD/zap-wrk:/zap/wrk:rw" "$ZAP_IMAGE" \
+          docker run --rm --network host -e ZAP_AUTH_HEADER_VALUE="Bearer $TOKEN" \
+            -v "$PWD/zap-wrk:/zap/wrk:rw" "$ZAP_IMAGE" \
             zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi -O http://localhost:8080 \
             -r zap-report.html -J zap-report.json -I
       - name: Logs de la API si algo falló
