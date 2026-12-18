@@ -31,7 +31,7 @@ COPY infrastructure ./infrastructure
 # Las pruebas ya las corre el pipeline (job build-test), por eso aquí se omiten.
 RUN --mount=type=cache,target=/root/.gradle \
     ./gradlew bootJar -x test --no-daemon \
-    && mkdir /out \
+    && mkdir -p /out/tmp \
     && cp "$(find applications -path '*/build/libs/*.jar' ! -name '*-plain.jar' | head -n 1)" /out/app.jar
 
 # ---------- Etapa 2: runtime ----------
@@ -41,10 +41,17 @@ LABEL org.opencontainers.image.title="franchises-api"
 
 WORKDIR /app
 COPY --from=build --chown=65532:65532 /out/app.jar /app/app.jar
+# /tmp con dueño 65532: en Fargate el volumen de la task se crea como root 0755 y Tomcat no podría crear
+# su directorio temporal. La imagen no trae shell, así que se copia un directorio vacío ya con el dueño.
+COPY --from=build --chown=65532:65532 /out/tmp /tmp
 
 # 65532 es el usuario nonroot de las imágenes DHI y coincide con container_user de la task definition
 # (modules/ecs). Con el filesystem raíz de solo lectura, lo único escribible es /tmp (volumen de la task).
 USER 65532:65532
+
+# Con el mismo path que el containerPath de la task definition, ECS copia /tmp de la imagen (con su
+# dueño) al volumen al arrancar la tarea. Debe ir después de USER.
+VOLUME ["/tmp"]
 
 # Ajustes de JVM para contenedores. JAVA_TOOL_OPTIONS lo lee la propia JVM, así que se puede
 # sobrescribir desde la task definition sin shell ni script de arranque.
